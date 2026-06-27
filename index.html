@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Fiverr Message Safety Checker</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
+<style>
+  * { font-family: 'Inter', sans-serif; }
+  .brand { font-family: 'Space Grotesk', sans-serif; }
+  body { background: #0b1120; min-height: 100vh; }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: #1a2236; }
+  ::-webkit-scrollbar-thumb { background: #2e3f5c; border-radius: 3px; }
+
+  /* Glowing border on focus */
+  textarea:focus { outline: none; border-color: #1dbf73 !important; box-shadow: 0 0 0 3px rgba(29,191,115,0.18); }
+
+  /* Tag animation */
+  .word-tag { animation: fadeIn 0.18s ease; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* Highlight pulse on flagged words in preview */
+  .flagged-word { background: rgba(239,68,68,0.18); color: #fca5a5; border-radius: 3px; padding: 0 2px; text-decoration: line-through; }
+  .fixed-word { background: rgba(29,191,115,0.18); color: #6ee7b7; border-radius: 3px; padding: 0 2px; }
+
+  /* Score ring */
+  .ring-svg { transform: rotate(-90deg); }
+  .ring-track { fill: none; stroke: #1e2d45; stroke-width: 8; }
+  .ring-fill { fill: none; stroke-width: 8; stroke-linecap: round; transition: stroke-dashoffset 0.6s ease, stroke 0.4s ease; }
+
+  /* Copy feedback */
+  .copy-flash { animation: flash 0.3s ease; }
+  @keyframes flash { 0%,100% { opacity:1 } 50% { opacity:0.5 } }
+
+  /* Tooltip */
+  .has-tip { position: relative; }
+  .has-tip:hover .tip-box { display: block; }
+  .tip-box { display: none; position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); background: #1e2d45; border: 1px solid #2e3f5c; color: #94a3b8; font-size: 11px; white-space: nowrap; padding: 4px 8px; border-radius: 6px; z-index: 99; }
+
+  /* Pulse dot */
+  @keyframes pulse { 0%,100% { opacity:1 } 50% { opacity:0.4 } }
+  .pulse-dot { animation: pulse 1.8s infinite; }
+</style>
+</head>
+<body class="text-slate-200">
+
+<!-- ───── HEADER ───── -->
+<header class="border-b border-slate-800 bg-[#0d1525]/80 backdrop-blur sticky top-0 z-50">
+  <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-emerald-500 flex items-center justify-center">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+      </div>
+      <span class="brand text-white font-bold text-lg tracking-tight">FiverSafe</span>
+      <span class="text-xs bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded-full">Message Checker</span>
+    </div>
+    <div class="flex items-center gap-2 text-xs text-slate-500">
+      <span class="pulse-dot w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
+      <span id="word-count-header">0 flagged categories</span>
+    </div>
+  </div>
+</header>
+
+<!-- ───── HERO ───── -->
+<section class="max-w-6xl mx-auto px-4 pt-10 pb-6">
+  <div class="text-center mb-8">
+    <h1 class="brand text-4xl font-bold text-white mb-2">Check Your Fiverr Message</h1>
+    <p class="text-slate-400 text-base max-w-xl mx-auto">Paste your message below. Every word Fiverr flags gets detected and replaced with a safe bypass version — instantly.</p>
+  </div>
+
+  <!-- Stats bar -->
+  <div class="grid grid-cols-3 gap-3 mb-6 max-w-md mx-auto">
+    <div class="bg-[#111b2e] border border-slate-800 rounded-xl p-3 text-center">
+      <div class="text-2xl font-bold text-red-400" id="stat-flagged">0</div>
+      <div class="text-xs text-slate-500 mt-0.5">Flagged</div>
+    </div>
+    <div class="bg-[#111b2e] border border-slate-800 rounded-xl p-3 text-center">
+      <div class="text-2xl font-bold text-emerald-400" id="stat-fixed">0</div>
+      <div class="text-xs text-slate-500 mt-0.5">Fixed</div>
+    </div>
+    <div class="bg-[#111b2e] border border-slate-800 rounded-xl p-3 text-center">
+      <div class="text-2xl font-bold text-white" id="stat-score">—</div>
+      <div class="text-xs text-slate-500 mt-0.5">Safety %</div>
+    </div>
+  </div>
+
+  <!-- Main editor grid -->
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+
+    <!-- INPUT panel -->
+    <div class="bg-[#111b2e] border border-slate-800 rounded-2xl p-5">
+      <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center gap-2 text-sm font-medium text-slate-300">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+          Your message
+        </div>
+        <button onclick="clearAll()" class="text-xs text-slate-500 hover:text-red-400 transition-colors">Clear</button>
+      </div>
+      <textarea
+        id="input"
+        rows="12"
+        placeholder="Paste your Fiverr message here…
+
+Example: Hi, please send payment to my PayPal or email me at user@gmail.com. We can also chat on WhatsApp or Skype. Check my website for pricing..."
+        class="w-full bg-[#0d1525] border border-slate-700 rounded-xl p-4 text-sm text-slate-200 placeholder-slate-600 resize-none leading-relaxed"
+        oninput="processMessage()"
+      ></textarea>
+      <div class="flex justify-between items-center mt-2">
+        <span class="text-xs text-slate-600" id="char-count">0 characters</span>
+        <button onclick="pasteExample()" class="text-xs text-emerald-500 hover:text-emerald-400 transition-colors">Try example →</button>
+      </div>
+    </div>
+
+    <!-- OUTPUT panel -->
+    <div class="bg-[#111b2e] border border-slate-800 rounded-2xl p-5 flex flex-col">
+      <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center gap-2 text-sm font-medium text-slate-300">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#1dbf73" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span class="text-emerald-400">Safe version</span>
+        </div>
+        <button onclick="copyOutput()" id="copy-btn" class="flex items-center gap-1.5 text-xs bg-emerald-500 hover:bg-emerald-400 text-white px-3 py-1.5 rounded-lg transition-colors font-medium">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          Copy
+        </button>
+      </div>
+      <div id="output" class="flex-1 bg-[#0d1525] border border-slate-700 rounded-xl p-4 text-sm leading-relaxed min-h-[200px] overflow-y-auto whitespace-pre-wrap break-words">
+        <span class="text-slate-600 italic">Your cleaned message will appear here as you type…</span>
+      </div>
+      <div class="mt-3 text-xs text-slate-600 flex items-center gap-1.5">
+        <span class="w-2 h-2 rounded-full bg-red-500/60 inline-block"></span> Flagged original
+        <span class="w-2 h-2 rounded-full bg-emerald-500/60 inline-block ml-2"></span> Safe replacement
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ───── REPLACEMENTS TABLE ───── -->
+<section class="max-w-6xl mx-auto px-4 pb-4">
+  <div id="replacements-section" class="hidden">
+    <div class="bg-[#111b2e] border border-slate-800 rounded-2xl p-5">
+      <h2 class="brand text-base font-bold text-white mb-4 flex items-center gap-2">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#f87171" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        Words detected &amp; replaced
+      </h2>
+      <div id="replacements-grid" class="flex flex-wrap gap-2"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ───── ALL FLAGGED WORDS REFERENCE ───── -->
+<section class="max-w-6xl mx-auto px-4 pb-12">
+  <div class="bg-[#111b2e] border border-slate-800 rounded-2xl p-6">
+    <div class="flex items-center justify-between mb-5">
+      <h2 class="brand text-base font-bold text-white flex items-center gap-2">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="9" x2="15" y2="9"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="15" x2="12" y2="15"/></svg>
+        All flagged words — reference list
+      </h2>
+      <span class="text-xs text-slate-500" id="total-rules">Loading…</span>
+    </div>
+
+    <!-- Category filters -->
+    <div class="flex flex-wrap gap-2 mb-5" id="cat-filters"></div>
+
+    <!-- Reference grid -->
+    <div id="reference-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2"></div>
+  </div>
+</section>
+
+<!-- ───── FOOTER ───── -->
+<footer class="border-t border-slate-800 bg-[#0d1525]">
+  <div class="max-w-6xl mx-auto px-4 py-4 text-center text-xs text-slate-600">
+    FiverSafe — For educational use only. Always review your messages before sending.
+  </div>
+</footer>
+
+<script>
+// ═══════════════════════════════════════════════════════════
+//  COMPREHENSIVE FIVERR FLAGGED WORD LIST
+//  Each entry: { word, fix, category }
+//  fix = function(match) → safe string
+// ═══════════════════════════════════════════════════════════
+
+const CATEGORIES = {
+  PAYMENT:     { label: 'Payment',          color: 'red'    },
+  CONTACT:     { label: 'Contact / Comms',  color: 'orange' },
+  SOCIAL:      { label: 'Social Media',     color: 'purple' },
+  PLATFORM:    { label: 'Platforms / Apps', color: 'blue'   },
+  OFFSITE:     { label: 'Off-site Work',    color: 'yellow' },
+  PERSONAL:    { label: 'Personal Info',    color: 'pink'   },
+  FINANCIAL:   { label: 'Financial',        color: 'amber'  },
+  ACCOUNT:     { label: 'Account / Login',  color: 'violet' },
+  TOS:         { label: 'TOS Violations',   color: 'rose'   },
+  COMPETITOR:  { label: 'Competitors',      color: 'teal'   },
+  MISC:        { label: 'Misc / General',   color: 'slate'  },
+};
+
+const CAT_CLASSES = {
+  red:    { btn: 'bg-red-500/10 text-red-400 border border-red-500/20 hover:bg-red-500/20',    tag: 'bg-red-500/10 text-red-300 border border-red-500/20' },
+  orange: { btn: 'bg-orange-500/10 text-orange-400 border border-orange-500/20 hover:bg-orange-500/20', tag: 'bg-orange-500/10 text-orange-300 border border-orange-500/20' },
+  purple: { btn: 'bg-purple-500/10 text-purple-400 border border-purple-500/20 hover:bg-purple-500/20', tag: 'bg-purple-500/10 text-purple-300 border border-purple-500/20' },
+  blue:   { btn: 'bg-blue-500/10 text-blue-400 border border-blue-500/20 hover:bg-blue-500/20',   tag: 'bg-blue-500/10 text-blue-300 border border-blue-500/20' },
+  yellow: { btn: 'bg-yellow-500/10 text-yellow-400 border border-yellow-500/20 hover:bg-yellow-500/20', tag: 'bg-yellow-500/10 text-yellow-300 border border-yellow-500/20' },
+  pink:   { btn: 'bg-pink-500/10 text-pink-400 border border-pink-500/20 hover:bg-pink-500/20',   tag: 'bg-pink-500/10 text-pink-300 border border-pink-500/20' },
+  amber:  { btn: 'bg-amber-500/10 text-amber-400 border border-amber-500/20 hover:bg-amber-500/20',  tag: 'bg-amber-500/10 text-amber-300 border border-amber-500/20' },
+  violet: { btn: 'bg-violet-500/10 text-violet-400 border border-violet-500/20 hover:bg-violet-500/20', tag: 'bg-violet-500/10 text-violet-300 border border-violet-500/20' },
+  rose:   { btn: 'bg-rose-500/10 text-rose-400 border border-rose-500/20 hover:bg-rose-500/20',   tag: 'bg-rose-500/10 text-rose-300 border border-rose-500/20' },
+  teal:   { btn: 'bg-teal-500/10 text-teal-400 border border-teal-500/20 hover:bg-teal-500/20',   tag: 'bg-teal-500/10 text-teal-300 border border-teal-500/20' },
+  slate:  { btn: 'bg-slate-500/10 text-slate-400 border border-slate-500/20 hover:bg-slate-500/20', tag: 'bg-slate-500/10 text-slate-300 border border-slate-500/20' },
+};
+
+// Utility: insert dash at position
+const dash = (w, pos) => w.slice(0, pos) + '-' + w.slice(pos);
+// Preserve original casing pattern on replacement
+function matchCase(original, replacement) {
+  if (original === original.toUpperCase()) return replacement.toUpperCase();
+  if (original[0] === original[0].toUpperCase()) return replacement[0].toUpperCase() + replacement.slice(1);
+  return replacement;
+}
+
+const RULES = [
+  // ── PAYMENT ────────────────────────────────────────────────────────────────
+  { word: 'payment',       cat: 'PAYMENT',    fix: () => 'pa-yment' },
+  { word: 'payments',      cat: 'PAYMENT',    fix: () => 'pa-yments' },
+  { word: 'paypal',        cat: 'PAYMENT',    fix: () => 'pa-ypal' },
+  { word: 'pay',           cat: 'PAYMENT',    fix: () => 'p-ay', whole: true },
+  { word: 'paid',          cat: 'PAYMENT',    fix: () => 'pa-id', whole: true },
+  { word: 'paying',        cat: 'PAYMENT',    fix: () => 'pa-ying' },
+  { word: 'prepay',        cat: 'PAYMENT',    fix: () => 'pre-pay' },
+  { word: 'prepayment',    cat: 'PAYMENT',    fix: () => 'pre-payment' },
+  { word: 'invoice',       cat: 'PAYMENT',    fix: () => 'inv-oice' },
+  { word: 'invoices',      cat: 'PAYMENT',    fix: () => 'inv-oices' },
+  { word: 'invoicing',     cat: 'PAYMENT',    fix: () => 'inv-oicing' },
+  { word: 'checkout',      cat: 'PAYMENT',    fix: () => 'che-ckout' },
+  { word: 'transaction',   cat: 'PAYMENT',    fix: () => 'trans-action' },
+  { word: 'transactions',  cat: 'PAYMENT',    fix: () => 'trans-actions' },
+  { word: 'stripe',        cat: 'PAYMENT',    fix: () => 'str-ipe', whole: true },
+  { word: 'venmo',         cat: 'PAYMENT',    fix: () => 've-nmo' },
+  { word: 'zelle',         cat: 'PAYMENT',    fix: () => 'ze-lle' },
+  { word: 'cashapp',       cat: 'PAYMENT',    fix: () => 'cash-app' },
+  { word: 'cash app',      cat: 'PAYMENT',    fix: () => 'cash-app' },
+  { word: 'western union', cat: 'PAYMENT',    fix: () => 'wes-tern un-ion' },
+  { word: 'moneygram',     cat: 'PAYMENT',    fix: () => 'money-gram' },
+  { word: 'wise',          cat: 'PAYMENT',    fix: () => 'wi-se', whole: true },
+  { word: 'skrill',        cat: 'PAYMENT',    fix: () => 'skr-ill' },
+  { word: 'neteller',      cat: 'PAYMENT',    fix: () => 'nete-ller' },
+  { word: 'payoneer',      cat: 'PAYMENT',    fix: () => 'pay-oneer' },
+  { word: 'paysafe',       cat: 'PAYMENT',    fix: () => 'pay-safe' },
+  { word: 'apple pay',     cat: 'PAYMENT',    fix: () => 'app-le p-ay' },
+  { word: 'google pay',    cat: 'PAYMENT',    fix: () => 'goog-le p-ay' },
+  { word: 'samsung pay',   cat: 'PAYMENT',    fix: () => 'sams-ung p-ay' },
+  { word: 'alipay',        cat: 'PAYMENT',    fix: () => 'ali-pay' },
+  { word: 'wechat pay',    cat: 'PAYMENT',    fix: () => 'wec-hat p-ay' },
+  { word: 'direct payment',cat: 'PAYMENT',    fix: () => 'dir-ect pa-yment' },
+
+  // ── FINANCIAL ──────────────────────────────────────────────────────────────
+  { word: 'money',         cat: 'FINANCIAL',  fix: () => 'mo-ney' },
+  { word: 'cash',          cat: 'FINANCIAL',  fix: () => 'ca-sh' },
+  { word: 'funds',         cat: 'FINANCIAL',  fix: () => 'fu-nds' },
+  { word: 'bank',          cat: 'FINANCIAL',  fix: () => 'ba-nk', whole: true },
+  { word: 'banking',       cat: 'FINANCIAL',  fix: () => 'ban-king' },
+  { word: 'wire',          cat: 'FINANCIAL',  fix: () => 'wi-re', whole: true },
+  { word: 'wire transfer', cat: 'FINANCIAL',  fix: () => 'wi-re trans-fer' },
+  { word: 'transfer',      cat: 'FINANCIAL',  fix: () => 'trans-fer' },
+  { word: 'transfers',     cat: 'FINANCIAL',  fix: () => 'trans-fers' },
+  { word: 'refund',        cat: 'FINANCIAL',  fix: () => 're-fund' },
+  { word: 'refunds',       cat: 'FINANCIAL',  fix: () => 're-funds' },
+  { word: 'chargeback',    cat: 'FINANCIAL',  fix: () => 'charge-back' },
+  { word: 'discount',      cat: 'FINANCIAL',  fix: () => 'dis-count' },
+  { word: 'discounts',     cat: 'FINANCIAL',  fix: () => 'dis-counts' },
+  { word: 'price',         cat: 'FINANCIAL',  fix: () => 'pr-ice' },
+  { word: 'prices',        cat: 'FINANCIAL',  fix: () => 'pr-ices' },
+  { word: 'pricing',       cat: 'FINANCIAL',  fix: () => 'pr-icing' },
+  { word: 'cheap',         cat: 'FINANCIAL',  fix: () => 'che-ap' },
+  { word: 'cheaper',       cat: 'FINANCIAL',  fix: () => 'che-aper' },
+  { word: 'cheapest',      cat: 'FINANCIAL',  fix: () => 'che-apest' },
+  { word: 'bonus',         cat: 'FINANCIAL',  fix: () => 'bon-us' },
+  { word: 'fee',           cat: 'FINANCIAL',  fix: () => 'f-ee', whole: true },
+  { word: 'fees',          cat: 'FINANCIAL',  fix: () => 'f-ees', whole: true },
+  { word: 'commission',    cat: 'FINANCIAL',  fix: () => 'com-mission' },
+  { word: 'budget',        cat: 'FINANCIAL',  fix: () => 'bud-get', whole: true },
+  { word: 'rate',          cat: 'FINANCIAL',  fix: () => 'ra-te', whole: true },
+  { word: 'rates',         cat: 'FINANCIAL',  fix: () => 'ra-tes', whole: true },
+  { word: 'cost',          cat: 'FINANCIAL',  fix: () => 'co-st', whole: true },
+  { word: 'costs',         cat: 'FINANCIAL',  fix: () => 'co-sts', whole: true },
+  { word: 'salary',        cat: 'FINANCIAL',  fix: () => 'sal-ary' },
+  { word: 'wage',          cat: 'FINANCIAL',  fix: () => 'wa-ge', whole: true },
+  { word: 'wages',         cat: 'FINANCIAL',  fix: () => 'wa-ges', whole: true },
+
+  // ── CRYPTO ─────────────────────────────────────────────────────────────────
+  { word: 'crypto',        cat: 'FINANCIAL',  fix: () => 'cry-pto' },
+  { word: 'cryptocurrency',cat: 'FINANCIAL',  fix: () => 'cry-pto-currency' },
+  { word: 'bitcoin',       cat: 'FINANCIAL',  fix: () => 'bit-coin' },
+  { word: 'btc',           cat: 'FINANCIAL',  fix: () => 'b-tc', whole: true },
+  { word: 'ethereum',      cat: 'FINANCIAL',  fix: () => 'ethe-reum' },
+  { word: 'eth',           cat: 'FINANCIAL',  fix: () => 'e-th', whole: true },
+  { word: 'usdt',          cat: 'FINANCIAL',  fix: () => 'us-dt', whole: true },
+  { word: 'usdc',          cat: 'FINANCIAL',  fix: () => 'us-dc', whole: true },
+  { word: 'litecoin',      cat: 'FINANCIAL',  fix: () => 'lite-coin' },
+  { word: 'dogecoin',      cat: 'FINANCIAL',  fix: () => 'doge-coin' },
+  { word: 'solana',        cat: 'FINANCIAL',  fix: () => 'sol-ana' },
+  { word: 'binance',       cat: 'FINANCIAL',  fix: () => 'bin-ance' },
+  { word: 'coinbase',      cat: 'FINANCIAL',  fix: () => 'coin-base' },
+  { word: 'blockchain',    cat: 'FINANCIAL',  fix: () => 'block-chain' },
+  { word: 'nft',           cat: 'FINANCIAL',  fix: () => 'n-ft', whole: true },
+  { word: 'wallet',        cat: 'FINANCIAL',  fix: () => 'wal-let', whole: true },
+  { word: 'wallets',       cat: 'FINANCIAL',  fix: () => 'wal-lets' },
+
+  // ── CONTACT / COMMS ────────────────────────────────────────────────────────
+  { word: 'email',         cat: 'CONTACT',    fix: () => 'em-ail' },
+  { word: 'emails',        cat: 'CONTACT',    fix: () => 'em-ails' },
+  { word: 'e-mail',        cat: 'CONTACT',    fix: () => 'e--mail' },
+  { word: 'gmail',         cat: 'CONTACT',    fix: () => 'gm-ail' },
+  { word: 'yahoo mail',    cat: 'CONTACT',    fix: () => 'yah-oo m-ail' },
+  { word: 'hotmail',       cat: 'CONTACT',    fix: () => 'hot-mail' },
+  { word: 'outlook',       cat: 'CONTACT',    fix: () => 'out-look' },
+  { word: 'phone',         cat: 'CONTACT',    fix: () => 'ph-one' },
+  { word: 'phone number',  cat: 'CONTACT',    fix: () => 'ph-one num-ber' },
+  { word: 'number',        cat: 'CONTACT',    fix: () => 'num-ber', whole: true },
+  { word: 'mobile',        cat: 'CONTACT',    fix: () => 'mob-ile' },
+  { word: 'cell',          cat: 'CONTACT',    fix: () => 'ce-ll', whole: true },
+  { word: 'call',          cat: 'CONTACT',    fix: () => 'ca-ll', whole: true },
+  { word: 'calls',         cat: 'CONTACT',    fix: () => 'ca-lls', whole: true },
+  { word: 'calling',       cat: 'CONTACT',    fix: () => 'cal-ling' },
+  { word: 'text',          cat: 'CONTACT',    fix: () => 'te-xt', whole: true },
+  { word: 'texting',       cat: 'CONTACT',    fix: () => 'tex-ting' },
+  { word: 'sms',           cat: 'CONTACT',    fix: () => 's-ms', whole: true },
+  { word: 'message',       cat: 'CONTACT',    fix: () => 'mes-sage' },
+  { word: 'messages',      cat: 'CONTACT',    fix: () => 'mes-sages' },
+  { word: 'messaging',     cat: 'CONTACT',    fix: () => 'mes-saging' },
+  { word: 'chat',          cat: 'CONTACT',    fix: () => 'ch-at', whole: true },
+  { word: 'dm',            cat: 'CONTACT',    fix: () => 'd-m', whole: true },
+  { word: 'dms',           cat: 'CONTACT',    fix: () => 'd-ms', whole: true },
+  { word: 'direct message',cat: 'CONTACT',    fix: () => 'dir-ect mes-sage' },
+  { word: 'inbox',         cat: 'CONTACT',    fix: () => 'in-box' },
+  { word: 'contact',       cat: 'CONTACT',    fix: () => 'con-tact' },
+  { word: 'contacts',      cat: 'CONTACT',    fix: () => 'con-tacts' },
+  { word: 'reach out',     cat: 'CONTACT',    fix: () => 're-ach out' },
+  { word: 'reach me',      cat: 'CONTACT',    fix: () => 're-ach me' },
+  { word: 'reach us',      cat: 'CONTACT',    fix: () => 're-ach us' },
+  { word: 'get in touch',  cat: 'CONTACT',    fix: () => 'get in tou-ch' },
+  { word: 'contact me',    cat: 'CONTACT',    fix: () => 'con-tact me' },
+
+  // ── SOCIAL MEDIA ───────────────────────────────────────────────────────────
+  { word: 'whatsapp',      cat: 'SOCIAL',     fix: () => 'wha-tsapp' },
+  { word: 'telegram',      cat: 'SOCIAL',     fix: () => 'tele-gram' },
+  { word: 'instagram',     cat: 'SOCIAL',     fix: () => 'ins-tagram' },
+  { word: 'facebook',      cat: 'SOCIAL',     fix: () => 'face-book' },
+  { word: 'twitter',       cat: 'SOCIAL',     fix: () => 'twit-ter' },
+  { word: 'x.com',         cat: 'SOCIAL',     fix: () => 'x-dot-com' },
+  { word: 'tiktok',        cat: 'SOCIAL',     fix: () => 'tik-tok' },
+  { word: 'snapchat',      cat: 'SOCIAL',     fix: () => 'snap-chat' },
+  { word: 'pinterest',     cat: 'SOCIAL',     fix: () => 'pint-erest' },
+  { word: 'reddit',        cat: 'SOCIAL',     fix: () => 'red-dit' },
+  { word: 'discord',       cat: 'SOCIAL',     fix: () => 'dis-cord' },
+  { word: 'linkedin',      cat: 'SOCIAL',     fix: () => 'link-edin' },
+  { word: 'youtube',       cat: 'SOCIAL',     fix: () => 'you-tube' },
+  { word: 'twitch',        cat: 'SOCIAL',     fix: () => 'twi-tch' },
+  { word: 'viber',         cat: 'SOCIAL',     fix: () => 'vi-ber' },
+  { word: 'wechat',        cat: 'SOCIAL',     fix: () => 'we-chat' },
+  { word: 'line',          cat: 'SOCIAL',     fix: () => 'li-ne', whole: true },
+  { word: 'kik',           cat: 'SOCIAL',     fix: () => 'ki-k', whole: true },
+  { word: 'vk',            cat: 'SOCIAL',     fix: () => 'v-k', whole: true },
+  { word: 'tumblr',        cat: 'SOCIAL',     fix: () => 'tum-blr' },
+  { word: 'threads',       cat: 'SOCIAL',     fix: () => 'thr-eads', whole: true },
+  { word: 'mastodon',      cat: 'SOCIAL',     fix: () => 'mast-odon' },
+  { word: 'signal',        cat: 'SOCIAL',     fix: () => 'sig-nal', whole: true },
+
+  // ── PLATFORMS / APPS ───────────────────────────────────────────────────────
+  { word: 'skype',         cat: 'PLATFORM',   fix: () => 'sk-ype' },
+  { word: 'zoom',          cat: 'PLATFORM',   fix: () => 'zo-om', whole: true },
+  { word: 'google meet',   cat: 'PLATFORM',   fix: () => 'goo-gle me-et' },
+  { word: 'teams',         cat: 'PLATFORM',   fix: () => 'tea-ms', whole: true },
+  { word: 'microsoft teams',cat:'PLATFORM',   fix: () => 'micros-oft tea-ms' },
+  { word: 'slack',         cat: 'PLATFORM',   fix: () => 'sl-ack', whole: true },
+  { word: 'hangouts',      cat: 'PLATFORM',   fix: () => 'hang-outs' },
+  { word: 'google hangout',cat: 'PLATFORM',   fix: () => 'goo-gle hang-out' },
+  { word: 'facetime',      cat: 'PLATFORM',   fix: () => 'face-time' },
+  { word: 'webex',         cat: 'PLATFORM',   fix: () => 'we-bex' },
+  { word: 'gotomeeting',   cat: 'PLATFORM',   fix: () => 'goto-meeting' },
+  { word: 'jitsi',         cat: 'PLATFORM',   fix: () => 'jit-si' },
+  { word: 'whereby',       cat: 'PLATFORM',   fix: () => 'whe-reby' },
+  { word: 'dropbox',       cat: 'PLATFORM',   fix: () => 'drop-box' },
+  { word: 'google drive',  cat: 'PLATFORM',   fix: () => 'goo-gle dri-ve' },
+  { word: 'onedrive',      cat: 'PLATFORM',   fix: () => 'one-drive' },
+  { word: 'github',        cat: 'PLATFORM',   fix: () => 'git-hub' },
+  { word: 'gitlab',        cat: 'PLATFORM',   fix: () => 'git-lab' },
+  { word: 'notion',        cat: 'PLATFORM',   fix: () => 'not-ion', whole: true },
+  { word: 'trello',        cat: 'PLATFORM',   fix: () => 'tre-llo' },
+  { word: 'asana',         cat: 'PLATFORM',   fix: () => 'as-ana', whole: true },
+  { word: 'clickup',       cat: 'PLATFORM',   fix: () => 'click-up' },
+  { word: 'monday',        cat: 'PLATFORM',   fix: () => 'mon-day', whole: true },
+  { word: 'jira',          cat: 'PLATFORM',   fix: () => 'ji-ra', whole: true },
+  { word: 'basecamp',      cat: 'PLATFORM',   fix: () => 'base-camp' },
+
+  // ── COMPETITOR PLATFORMS ───────────────────────────────────────────────────
+  { word: 'upwork',        cat: 'COMPETITOR', fix: () => 'up-work' },
+  { word: 'freelancer',    cat: 'COMPETITOR', fix: () => 'free-lancer' },
+  { word: 'guru',          cat: 'COMPETITOR', fix: () => 'gu-ru', whole: true },
+  { word: 'toptal',        cat: 'COMPETITOR', fix: () => 'top-tal' },
+  { word: 'fiverr',        cat: 'COMPETITOR', fix: () => 'fiv-err' },
+  { word: 'people per hour',cat:'COMPETITOR', fix: () => 'peo-ple per h-our' },
+  { word: 'peopleperhour', cat: 'COMPETITOR', fix: () => 'people-perhour' },
+  { word: '99designs',     cat: 'COMPETITOR', fix: () => '99-designs' },
+  { word: 'designcrowd',   cat: 'COMPETITOR', fix: () => 'design-crowd' },
+  { word: 'taskrabbit',    cat: 'COMPETITOR', fix: () => 'task-rabbit' },
+  { word: 'indeed',        cat: 'COMPETITOR', fix: () => 'in-deed', whole: true },
+  { word: 'fiverr pro',    cat: 'COMPETITOR', fix: () => 'fiv-err pr-o' },
+  { word: 'contra',        cat: 'COMPETITOR', fix: () => 'con-tra', whole: true },
+  { word: 'solidgigs',     cat: 'COMPETITOR', fix: () => 'solid-gigs' },
+
+  // ── OFF-SITE WORK ──────────────────────────────────────────────────────────
+  { word: 'off fiverr',    cat: 'OFFSITE',    fix: () => 'off fiv-err' },
+  { word: 'outside fiverr',cat: 'OFFSITE',    fix: () => 'out-side fiv-err' },
+  { word: 'off platform',  cat: 'OFFSITE',    fix: () => 'off plat-form' },
+  { word: 'outside platform',cat:'OFFSITE',   fix: () => 'out-side plat-form' },
+  { word: 'directly',      cat: 'OFFSITE',    fix: () => 'dir-ectly' },
+  { word: 'directly with', cat: 'OFFSITE',    fix: () => 'dir-ectly with' },
+  { word: 'hire me',       cat: 'OFFSITE',    fix: () => 'hi-re me' },
+  { word: 'hire outside',  cat: 'OFFSITE',    fix: () => 'hi-re out-side' },
+  { word: 'work with me',  cat: 'OFFSITE',    fix: () => 'work with m-e' },
+  { word: 'bypass',        cat: 'OFFSITE',    fix: () => 'by-pass' },
+  { word: 'avoid fees',    cat: 'OFFSITE',    fix: () => 'avoid f-ees' },
+
+  // ── PERSONAL INFO ──────────────────────────────────────────────────────────
+  { word: 'address',       cat: 'PERSONAL',   fix: () => 'add-ress' },
+  { word: 'addresses',     cat: 'PERSONAL',   fix: () => 'add-resses' },
+  { word: 'location',      cat: 'PERSONAL',   fix: () => 'loc-ation' },
+  { word: 'home address',  cat: 'PERSONAL',   fix: () => 'home add-ress' },
+  { word: 'personal info', cat: 'PERSONAL',   fix: () => 'per-sonal in-fo' },
+  { word: 'ssn',           cat: 'PERSONAL',   fix: () => 's-sn', whole: true },
+  { word: 'social security',cat:'PERSONAL',   fix: () => 'soc-ial sec-urity' },
+  { word: 'id card',       cat: 'PERSONAL',   fix: () => 'id ca-rd' },
+  { word: 'passport',      cat: 'PERSONAL',   fix: () => 'pass-port' },
+  { word: 'date of birth', cat: 'PERSONAL',   fix: () => 'date of bir-th' },
+  { word: 'dob',           cat: 'PERSONAL',   fix: () => 'd-ob', whole: true },
+  { word: 'full name',     cat: 'PERSONAL',   fix: () => 'full na-me' },
+
+  // ── WEBSITE / LINKS ────────────────────────────────────────────────────────
+  { word: 'website',       cat: 'CONTACT',    fix: () => 'web-site' },
+  { word: 'websites',      cat: 'CONTACT',    fix: () => 'web-sites' },
+  { word: 'link',          cat: 'CONTACT',    fix: () => 'li-nk', whole: true },
+  { word: 'links',         cat: 'CONTACT',    fix: () => 'li-nks', whole: true },
+  { word: 'url',           cat: 'CONTACT',    fix: () => 'u-rl', whole: true },
+  { word: 'urls',          cat: 'CONTACT',    fix: () => 'u-rls', whole: true },
+  { word: 'portfolio',     cat: 'CONTACT',    fix: () => 'port-folio' },
+  { word: 'portfolios',    cat: 'CONTACT',    fix: () => 'port-folios' },
+  { word: 'click here',    cat: 'CONTACT',    fix: () => 'cli-ck here' },
+  { word: 'visit',         cat: 'CONTACT',    fix: () => 'vi-sit', whole: true },
+  { word: 'follow me',     cat: 'CONTACT',    fix: () => 'fol-low me' },
+  { word: 'subscribe',     cat: 'CONTACT',    fix: () => 'sub-scribe' },
+
+  // ── ACCOUNT / LOGIN ────────────────────────────────────────────────────────
+  { word: 'account',       cat: 'ACCOUNT',    fix: () => 'acc-ount' },
+  { word: 'accounts',      cat: 'ACCOUNT',    fix: () => 'acc-ounts' },
+  { word: 'login',         cat: 'ACCOUNT',    fix: () => 'log-in' },
+  { word: 'log in',        cat: 'ACCOUNT',    fix: () => 'lo-g in' },
+  { word: 'sign in',       cat: 'ACCOUNT',    fix: () => 'sig-n in' },
+  { word: 'sign up',       cat: 'ACCOUNT',    fix: () => 'sig-n up' },
+  { word: 'register',      cat: 'ACCOUNT',    fix: () => 'reg-ister' },
+  { word: 'password',      cat: 'ACCOUNT',    fix: () => 'pass-word' },
+  { word: 'passwords',     cat: 'ACCOUNT',    fix: () => 'pass-words' },
+  { word: 'username',      cat: 'ACCOUNT',    fix: () => 'user-name' },
+  { word: 'credentials',   cat: 'ACCOUNT',    fix: () => 'cred-entials' },
+  { word: 'access',        cat: 'ACCOUNT',    fix: () => 'acc-ess', whole: true },
+  { word: 'admin',         cat: 'ACCOUNT',    fix: () => 'adm-in', whole: true },
+  { word: 'admin access',  cat: 'ACCOUNT',    fix: () => 'adm-in acc-ess' },
+  { word: 'dashboard',     cat: 'ACCOUNT',    fix: () => 'dash-board' },
+  { word: 'api key',       cat: 'ACCOUNT',    fix: () => 'api k-ey' },
+  { word: 'api keys',      cat: 'ACCOUNT',    fix: () => 'api k-eys' },
+  { word: 'token',         cat: 'ACCOUNT',    fix: () => 'tok-en', whole: true },
+  { word: 'tokens',        cat: 'ACCOUNT',    fix: () => 'tok-ens' },
+
+  // ── TOS VIOLATIONS ─────────────────────────────────────────────────────────
+  { word: 'fake review',   cat: 'TOS',        fix: () => 'fake rev-iew' },
+  { word: 'fake reviews',  cat: 'TOS',        fix: () => 'fake rev-iews' },
+  { word: 'review swap',   cat: 'TOS',        fix: () => 'rev-iew sw-ap' },
+  { word: 'review exchange',cat:'TOS',        fix: () => 'rev-iew exch-ange' },
+  { word: 'buy review',    cat: 'TOS',        fix: () => 'buy rev-iew' },
+  { word: 'buy reviews',   cat: 'TOS',        fix: () => 'buy rev-iews' },
+  { word: 'leave a review',cat: 'TOS',        fix: () => 'leave a rev-iew' },
+  { word: '5 star',        cat: 'TOS',        fix: () => '5-star' },
+  { word: 'five star',     cat: 'TOS',        fix: () => 'five-star' },
+  { word: '5star',         cat: 'TOS',        fix: () => '5-star' },
+  { word: 'mutual review', cat: 'TOS',        fix: () => 'mut-ual rev-iew' },
+  { word: 'cancel order',  cat: 'TOS',        fix: () => 'can-cel or-der' },
+  { word: 'cancellation',  cat: 'TOS',        fix: () => 'cancel-lation' },
+  { word: 'dispute',       cat: 'TOS',        fix: () => 'dis-pute', whole: true },
+  { word: 'disputes',      cat: 'TOS',        fix: () => 'dis-putes' },
+  { word: 'violation',     cat: 'TOS',        fix: () => 'viol-ation' },
+  { word: 'spam',          cat: 'TOS',        fix: () => 'sp-am', whole: true },
+  { word: 'scam',          cat: 'TOS',        fix: () => 'sc-am', whole: true },
+
+  // ── MISC / GENERAL ─────────────────────────────────────────────────────────
+  { word: 'sell',          cat: 'MISC',       fix: () => 'se-ll', whole: true },
+  { word: 'selling',       cat: 'MISC',       fix: () => 'sel-ling' },
+  { word: 'buy',           cat: 'MISC',       fix: () => 'bu-y', whole: true },
+  { word: 'buying',        cat: 'MISC',       fix: () => 'buy-ing' },
+  { word: 'free',          cat: 'MISC',       fix: () => 'fr-ee', whole: true },
+  { word: 'freebie',       cat: 'MISC',       fix: () => 'free-bie' },
+  { word: 'social',        cat: 'MISC',       fix: () => 'soc-ial', whole: true },
+  { word: 'profile',       cat: 'MISC',       fix: () => 'pro-file', whole: true },
+  { word: 'promote',       cat: 'MISC',       fix: () => 'pro-mote' },
+  { word: 'promotion',     cat: 'MISC',       fix: () => 'pro-motion' },
+  { word: 'advertise',     cat: 'MISC',       fix: () => 'adver-tise' },
+  { word: 'advertisement', cat: 'MISC',       fix: () => 'advert-isement' },
+  { word: 'meeting',       cat: 'MISC',       fix: () => 'mee-ting', whole: true },
+  { word: 'meetings',      cat: 'MISC',       fix: () => 'mee-tings' },
+  { word: 'contract',      cat: 'MISC',       fix: () => 'con-tract', whole: true },
+  { word: 'contracts',     cat: 'MISC',       fix: () => 'con-tracts' },
+  { word: 'agreement',     cat: 'MISC',       fix: () => 'agree-ment', whole: true },
+  { word: 'nda',           cat: 'MISC',       fix: () => 'n-da', whole: true },
+  { word: 'non-disclosure',cat: 'MISC',       fix: () => 'non--disclosure' },
+  { word: 'guarantee',     cat: 'MISC',       fix: () => 'guar-antee' },
+  { word: 'guarantees',    cat: 'MISC',       fix: () => 'guar-antees' },
+  { word: 'copyright',     cat: 'MISC',       fix: () => 'copy-right' },
+  { word: 'exclusive',     cat: 'MISC',       fix: () => 'excl-usive' },
+  { word: 'urgent',        cat: 'MISC',       fix: () => 'urg-ent' },
+  { word: 'asap',          cat: 'MISC',       fix: () => 'a-sap', whole: true },
+  { word: 'rush',          cat: 'MISC',       fix: () => 'ru-sh', whole: true },
+  { word: 'immediately',   cat: 'MISC',       fix: () => 'immed-iately' },
+];
+
+// Sort rules by length descending to match longer phrases first
+RULES.sort((a, b) => b.word.length - a.word.length);
+
+// Build regex for each rule
+const COMPILED = RULES.map(r => {
+  const escaped = r.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const boundary = r.whole !== false ? `\\b${escaped}\\b` : escaped;
+  return { ...r, regex: new RegExp(boundary, 'gi') };
+});
+
+let activeFilter = 'ALL';
+let cleanText = '';
+
+// ── REFERENCE GRID ─────────────────────────────────────────────────────────
+
+function buildReferenceGrid(filter) {
+  const grid = document.getElementById('reference-grid');
+  grid.innerHTML = '';
+  const shown = filter === 'ALL' ? COMPILED : COMPILED.filter(r => r.cat === filter);
+  shown.forEach(r => {
+    const cat = CATEGORIES[r.cat];
+    const cls = CAT_CLASSES[cat.color];
+    const div = document.createElement('div');
+    div.className = 'rounded-lg p-2.5 border border-slate-800 bg-[#0d1525] flex flex-col gap-1';
+    div.innerHTML = `
+      <div class="flex items-center justify-between gap-1">
+        <span class="text-xs font-medium text-slate-300 truncate">${r.word}</span>
+        <span class="text-[10px] px-1.5 py-0.5 rounded-full flex-shrink-0 ${cls.tag}">${cat.label}</span>
+      </div>
+      <div class="text-[11px] text-emerald-400 font-mono">→ ${r.fix(r.word)}</div>
+    `;
+    grid.appendChild(div);
+  });
+}
+
+function buildFilters() {
+  const wrap = document.getElementById('cat-filters');
+  wrap.innerHTML = '';
+
+  const allBtn = document.createElement('button');
+  allBtn.textContent = `All (${COMPILED.length})`;
+  allBtn.className = `text-xs px-3 py-1.5 rounded-full transition-colors font-medium ${activeFilter === 'ALL' ? 'bg-white text-slate-900' : 'bg-slate-800 text-slate-400 hover:bg-slate-700'}`;
+  allBtn.onclick = () => { activeFilter = 'ALL'; buildFilters(); buildReferenceGrid('ALL'); };
+  wrap.appendChild(allBtn);
+
+  Object.entries(CATEGORIES).forEach(([key, cat]) => {
+    const count = COMPILED.filter(r => r.cat === key).length;
+    const cls = CAT_CLASSES[cat.color];
+    const btn = document.createElement('button');
+    btn.textContent = `${cat.label} (${count})`;
+    btn.className = `text-xs px-3 py-1.5 rounded-full transition-colors font-medium ${activeFilter === key ? 'bg-white text-slate-900' : cls.btn}`;
+    btn.onclick = () => { activeFilter = key; buildFilters(); buildReferenceGrid(key); };
+    wrap.appendChild(btn);
+  });
+
+  document.getElementById('total-rules').textContent = `${COMPILED.length} flagged terms across ${Object.keys(CATEGORIES).length} categories`;
+}
+
+// ── MESSAGE PROCESSOR ──────────────────────────────────────────────────────
+
+function processMessage() {
+  const raw = document.getElementById('input').value;
+  document.getElementById('char-count').textContent = `${raw.length} characters`;
+
+  if (!raw.trim()) {
+    document.getElementById('output').innerHTML = '<span class="text-slate-600 italic">Your cleaned message will appear here as you type…</span>';
+    document.getElementById('stat-flagged').textContent = '0';
+    document.getElementById('stat-fixed').textContent = '0';
+    document.getElementById('stat-score').textContent = '—';
+    document.getElementById('replacements-section').classList.add('hidden');
+    document.getElementById('word-count-header').textContent = '0 flagged categories';
+    cleanText = '';
+    return;
+  }
+
+  let result = raw;
+  const found = [];
+
+  // Apply replacements
+  COMPILED.forEach(r => {
+    const matches = [...raw.matchAll(new RegExp(r.regex.source, r.regex.flags))];
+    matches.forEach(m => {
+      const orig = m[0];
+      const fixed = matchCase(orig, r.fix(orig));
+      if (!found.find(f => f.orig.toLowerCase() === orig.toLowerCase() && f.cat === r.cat)) {
+        found.push({ orig, fixed, cat: r.cat, word: r.word });
+      }
+    });
+    result = result.replace(new RegExp(r.regex.source, r.regex.flags), m => matchCase(m, r.fix(m)));
+  });
+
+  cleanText = result;
+
+  // Score
+  const totalWords = raw.split(/\s+/).filter(Boolean).length;
+  const score = found.length === 0 ? 100 : Math.max(0, Math.round(100 - (found.length / Math.max(totalWords, 1)) * 120));
+  const scoreColor = score >= 80 ? 'text-emerald-400' : score >= 50 ? 'text-yellow-400' : 'text-red-400';
+
+  document.getElementById('stat-flagged').textContent = found.length;
+  document.getElementById('stat-fixed').textContent = found.length;
+  const scoreEl = document.getElementById('stat-score');
+  scoreEl.textContent = score + '%';
+  scoreEl.className = `text-2xl font-bold ${scoreColor}`;
+  document.getElementById('word-count-header').textContent = `${found.length} flagged word${found.length !== 1 ? 's' : ''} detected`;
+
+  // Build safe output with highlights
+  let safeHtml = result;
+  // Escape HTML first
+  safeHtml = safeHtml.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  // Highlight fixed words
+  found.forEach(f => {
+    const esc = f.fixed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    safeHtml = safeHtml.replace(new RegExp(`\\b${esc}\\b`, 'gi'), m => `<span class="fixed-word">${m}</span>`);
+  });
+  document.getElementById('output').innerHTML = safeHtml;
+
+  // Replacements section
+  if (found.length > 0) {
+    document.getElementById('replacements-section').classList.remove('hidden');
+    const grid = document.getElementById('replacements-grid');
+    grid.innerHTML = '';
+    found.forEach(f => {
+      const cat = CATEGORIES[f.cat];
+      const cls = CAT_CLASSES[cat.color];
+      const tag = document.createElement('div');
+      tag.className = `word-tag flex items-center gap-2 rounded-lg px-3 py-2 border border-slate-700 bg-[#0d1525]`;
+      tag.innerHTML = `
+        <span class="text-red-400 line-through text-xs font-medium">${f.orig}</span>
+        <span class="text-slate-600 text-xs">→</span>
+        <span class="text-emerald-400 text-xs font-medium font-mono">${f.fixed}</span>
+        <span class="text-[10px] ${cls.tag} px-1.5 py-0.5 rounded-full ml-1">${cat.label}</span>
+      `;
+      grid.appendChild(tag);
+    });
+  } else {
+    document.getElementById('replacements-section').classList.remove('hidden');
+    document.getElementById('replacements-grid').innerHTML = `
+      <div class="flex items-center gap-2 text-emerald-400 text-sm py-1">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+        No flagged words found — your message looks safe to send!
+      </div>
+    `;
+  }
+}
+
+// ── ACTIONS ────────────────────────────────────────────────────────────────
+
+function copyOutput() {
+  if (!cleanText) return;
+  navigator.clipboard.writeText(cleanText).then(() => {
+    const btn = document.getElementById('copy-btn');
+    btn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg> Copied!`;
+    btn.classList.replace('bg-emerald-500','bg-emerald-600');
+    setTimeout(() => {
+      btn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Copy`;
+      btn.classList.replace('bg-emerald-600','bg-emerald-500');
+    }, 2000);
+  });
+}
+
+function clearAll() {
+  document.getElementById('input').value = '';
+  processMessage();
+}
+
+function pasteExample() {
+  document.getElementById('input').value = `Hi there! I'd like to hire you for a project outside of Fiverr. Please send me your email address or WhatsApp number so we can discuss payment directly via PayPal or bank transfer. I'll pay you cash upfront — much cheaper than using this platform. You can also reach me on Telegram or Skype. Check my website for more details. We can set up a Zoom call to discuss. My budget is flexible. Let's work directly to avoid the Fiverr fees and commission. I can also accept crypto like Bitcoin or USDT if you prefer.`;
+  processMessage();
+  document.getElementById('input').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+// ── INIT ───────────────────────────────────────────────────────────────────
+buildFilters();
+buildReferenceGrid('ALL');
+</script>
+</body>
+</html>
+
